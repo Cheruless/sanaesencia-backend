@@ -1,0 +1,26 @@
+server:
+  port: 8082
+spring:
+  application:
+    name: clinica-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/sanaesencia}
+    username: ${SPRING_DATASOURCE_USERNAME:sanaesencia}
+    password: ${SPRING_DATASOURCE_PASSWORD:sanaesencia}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        default_schema: clinica
+  flyway:
+    schemas: clinica
+    default-schema: clinica
+    locations: classpath:db/migration
+jwt:
+  secret: ${JWT_SECRET:secreto-desarrollo-sanaesencia-1234567890abcdef}
+  expiration-min: ${JWT_EXPIRATION_MIN:1440}
+auth:
+  service:
+    url: ${AUTH_SERVICE_URL:http://localhost:8081}

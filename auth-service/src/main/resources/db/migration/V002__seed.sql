@@ -1,0 +1,2 @@
+insert into auth.paciente (id, run_numero, run_dv, primer_nombre, segundo_nombre, apellido_paterno, apellido_materno, email, telefono, fecha_nacimiento, direccion, password_hash, activo)
+values ('00000000-0000-0000-0000-000000000001', 20781681, '7', 'Exequiel', 'Raúl', 'Pulgar', 'Cerda', 'exequiel.pulgar@gmail.com', '+56 9 9876 1234', '2001-05-25', 'Av. Siempreviva 742', '$2a$10$ATMNZ7hTj0KfvjykuLLKcOQgC2W9h57uKTuARJtOrtcll0.uGTTd2', true);

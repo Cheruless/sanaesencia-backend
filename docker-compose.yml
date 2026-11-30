@@ -1,0 +1,75 @@
+# Stack completo de Sanaesencia para desarrollo y demo.
+# Uso: cp .env.example .env && docker compose up --build
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sanaesencia}
+      POSTGRES_USER: ${POSTGRES_USER:-sanaesencia}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sanaesencia}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sanaesencia}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: auth-service/Dockerfile
+    ports:
+      - "8081:8081"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-sanaesencia}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-sanaesencia}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-sanaesencia}
+      JWT_SECRET: ${JWT_SECRET:-secreto-desarrollo-sanaesencia-1234567890abcdef}
+      JWT_EXPIRATION_MIN: ${JWT_EXPIRATION_MIN:-1440}
+      REFRESH_EXPIRATION_DIAS: ${REFRESH_EXPIRATION_DIAS:-30}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      SUPABASE_BUCKET: ${SUPABASE_BUCKET:-fotos-pacientes}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  clinica-service:
+    build:
+      context: .
+      dockerfile: clinica-service/Dockerfile
+    ports:
+      - "8082:8082"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-sanaesencia}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-sanaesencia}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-sanaesencia}
+      JWT_SECRET: ${JWT_SECRET:-secreto-desarrollo-sanaesencia-1234567890abcdef}
+      JWT_EXPIRATION_MIN: ${JWT_EXPIRATION_MIN:-1440}
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:8081}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  tienda-service:
+    build:
+      context: .
+      dockerfile: tienda-service/Dockerfile
+    ports:
+      - "8083:8083"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-sanaesencia}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-sanaesencia}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-sanaesencia}
+      JWT_SECRET: ${JWT_SECRET:-secreto-desarrollo-sanaesencia-1234567890abcdef}
+      JWT_EXPIRATION_MIN: ${JWT_EXPIRATION_MIN:-1440}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:

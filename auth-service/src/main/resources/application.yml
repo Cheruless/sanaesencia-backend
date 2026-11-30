@@ -1,0 +1,33 @@
+server:
+  port: 8081
+spring:
+  application:
+    name: auth-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/sanaesencia}
+    username: ${SPRING_DATASOURCE_USERNAME:sanaesencia}
+    password: ${SPRING_DATASOURCE_PASSWORD:sanaesencia}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        default_schema: auth
+  flyway:
+    schemas: auth
+    default-schema: auth
+    locations: classpath:db/migration
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 5MB
+jwt:
+  secret: ${JWT_SECRET:secreto-desarrollo-sanaesencia-1234567890abcdef}
+  expiration-min: ${JWT_EXPIRATION_MIN:1440}
+refresh:
+  expiration-dias: ${REFRESH_EXPIRATION_DIAS:30}
+supabase:
+  url: ${SUPABASE_URL:}
+  service-role-key: ${SUPABASE_SERVICE_ROLE_KEY:}
+  bucket: ${SUPABASE_BUCKET:fotos-pacientes}
