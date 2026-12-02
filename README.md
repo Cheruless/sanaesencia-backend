@@ -80,6 +80,39 @@ Ver `.env.example`. Las más importantes:
 | `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` | Credenciales de Supabase Storage (solo para fotos) |
 | `AUTH_SERVICE_URL` | URL interna de auth-service (la usa clinica-service) |
 
+## Fotos de perfil con Supabase
+
+**Supabase** es un servicio en la nube. En este proyecto se usa **solo su Storage**
+(almacén de archivos) para las fotos de perfil. Los datos siguen en Postgres.
+
+```
+app ──POST /pacientes/me/foto──▶ auth-service ──archivo──▶ Supabase Storage
+                                    └── guarda fotoUrl en Postgres
+```
+
+### Configuración (una sola vez)
+
+1. En [supabase.com/dashboard](https://supabase.com/dashboard), abre tu proyecto.
+2. **Storage** → **New bucket** → nombre `fotos-pacientes` → marcar **Public bucket** → Create.
+3. **Settings → API**: copia el **Project URL** y la clave **service_role**.
+4. En `.env` (no se versiona):
+   ```env
+   SUPABASE_URL=https://TU-PROYECTO.supabase.co
+   SUPABASE_SERVICE_ROLE_KEY=eyJ...
+   SUPABASE_BUCKET=fotos-pacientes
+   ```
+5. Reinicia `auth-service`.
+
+⚠️ La `service_role key` tiene poder total sobre tu proyecto Supabase.
+Nunca la subas a GitHub ni la compartas.
+
+### Flujo
+
+- `POST /pacientes/me/foto` (multipart `archivo`, jpg/png ≤ 5 MB) → sube el archivo
+  con nombre `{pacienteId}.{ext}` y devuelve `{ fotoUrl }`.
+- `DELETE /pacientes/me/foto` → borra el archivo del bucket y limpia `fotoUrl`.
+- Si Supabase no está configurado, la API responde `503 SUPABASE_NO_CONFIGURADO`.
+
 ## Tests
 
 ```bash
