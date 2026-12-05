@@ -1,48 +1,52 @@
-# Sanaesencia Backend 🌿
+# Sanaesencia Backend
 
-Monorepo de **microservicios Java Spring Boot** para la app Android de la clínica integrativa Sanaesencia.
+Monorepo de microservicios Java Spring Boot que provee el backend de la app Android de la clínica integrativa Sanaesencia: identidad de pacientes, agenda de citas y tienda de productos.
 
-Stack: **Java 21** · **Spring Boot 3.5** · **PostgreSQL 16** (Flyway) · **JWT HS256 + BCrypt** · **Supabase Storage** (solo fotos de perfil).
+## Funcionalidades
 
-La app Android consume estos servicios de forma **API-first** (Retrofit + JWT).
-Room solo se usa en el cliente como caché offline de citas.
+- **Identidad** (`auth-service`): registro y login por RUT (validación de dígito verificador con módulo 11), contraseñas con BCrypt, JWT HS256 de acceso y **refresh token opaco** (32 bytes aleatorios, guardado solo como hash SHA-256, con rotación al refrescar y revocación en logout). Perfil del paciente y foto de perfil en Supabase Storage.
+- **Clínica** (`clinica-service`): especialidades, especialistas, consulta de disponibilidad de agenda y ciclo de vida de citas (crear, confirmar pago, cancelar, realizar).
+- **Tienda** (`tienda-service`): productos, carrito de compras por paciente y órdenes con checkout y pago.
+- **Paquete `common`**: JWT (utilidades y filtro de autenticación), validación de RUT y manejo global de errores compartido por los 3 servicios.
+- Comunicación entre servicios mínima: solo `clinica-service → auth-service` (`GET /interno/pacientes/{id}`) para validar que el paciente existe al crear una cita.
+- Migraciones Flyway por servicio (esquema propio, `V001__init.sql`, `V002__seed.sql`).
+- Tests unitarios (16 en total): autenticación, disponibilidad, órdenes y RUT.
 
----
+## Stack
+
+Java 21 · Spring Boot 3.5.7 · Spring Security (BCrypt + JWT HS256, JJWT 0.12.6) · Spring Data JPA · Flyway · PostgreSQL 16 · Supabase Storage (solo fotos de perfil) · Docker / Docker Compose · Maven multi-módulo
 
 ## Arquitectura
 
+Tres microservicios independientes, cada uno dueño de sus tablas (esquemas `auth`, `clinica`, `tienda` sobre una misma base PostgreSQL). Las referencias entre servicios son **solo por UUID, sin foreign keys cruzadas**.
+
 ```
-app Android ──▶ auth-service   :8081   (login/JWT, perfil, foto en Supabase)
+app Android ──▶ auth-service   :8081   (login/JWT + refresh, perfil, foto en Supabase)
             ──▶ clinica-service:8082   (especialidades, especialistas, citas)
             ──▶ tienda-service :8083   (productos, carrito, órdenes)
                         │
                         └──▶ PostgreSQL 16 (1 base, 1 esquema por servicio)
                              Supabase Storage (fotos de perfil)
+
+Única llamada entre servicios:
+  clinica-service ──GET /interno/pacientes/{id}──▶ auth-service
 ```
 
-Tres microservicios independientes, cada uno dueño de sus tablas (esquemas `auth`, `clinica`, `tienda`).
-Las referencias entre servicios son **solo por UUID, sin foreign keys cruzadas**.
+Cada servicio gestiona sus migraciones con **Flyway** en su propio esquema (con su propia `flyway_schema_history`), de modo que no colisionan entre sí. Más detalle en [`docs/arquitectura.md`](docs/arquitectura.md), [`docs/api.md`](docs/api.md) y los ADRs en [`docs/adr/`](docs/adr/).
 
-Cada servicio gestiona sus migraciones con **Flyway** (`V001__init.sql`, `V002__seed.sql`, …).
-La única llamada entre servicios es `clinica-service → auth-service`
-(`GET /interno/pacientes/{id}`) para validar que el paciente existe al crear una cita.
+## Cómo ejecutarlo
 
-Más detalle en [`docs/arquitectura.md`](docs/arquitectura.md) y [`docs/api.md`](docs/api.md).
+Requisitos: JDK 21, Maven 3.8+, Docker y Docker Compose.
 
----
-
-## Requisitos
-
-- JDK 21
-- Maven 3.8+
-- Docker y Docker Compose (para la base de datos o el stack completo)
-
-## Arranque rápido
+```bash
+git clone https://github.com/Cheruless/sanaesencia-backend.git
+cd sanaesencia-backend
+cp .env.example .env
+```
 
 ### Solo la base + servicios en local (desarrollo)
 
 ```bash
-cp .env.example .env
 docker compose up postgres -d        # solo la base de datos
 mvn spring-boot:run -pl auth-service # en otra terminal
 mvn spring-boot:run -pl clinica-service
@@ -52,7 +56,6 @@ mvn spring-boot:run -pl tienda-service
 ### Stack completo con Docker (demo)
 
 ```bash
-cp .env.example .env
 docker compose up --build
 ```
 
@@ -63,10 +66,9 @@ docker compose up --build
 | `tienda-service` | 8083 | Productos, carrito y órdenes |
 | `postgres` | 5432 | PostgreSQL 16 (1 esquema por servicio) |
 
-## Comprobación
+Comprobación rápida con el paciente de prueba (RUT 20.781.681-7 / `test1234`):
 
 ```bash
-# Login con el paciente de prueba (RUT 20.781.681-7 / test1234)
 curl -s -X POST localhost:8081/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"runNumero":20781681,"runDv":"7","password":"test1234"}'
@@ -76,22 +78,40 @@ curl -s localhost:8082/especialidades -H "Authorization: Bearer $TOKEN"
 curl -s localhost:8083/productos -H "Authorization: Bearer $TOKEN"
 ```
 
+Tests:
+
+```bash
+export JAVA_HOME=/ruta/al/jdk-21
+mvn test
+```
+
+## Decisiones técnicas
+
+1. **Monorepo Maven con 3 servicios + `common`** (ADR 0001). Un `pom.xml` padre y uno por módulo; el módulo `common` contiene solo lo realmente compartido (JWT, RUT, errores). Se descartó un monoservicio (no enseña ownership de datos) y una arquitectura de 6 servicios con gateway (sobredimensionada para aprender). Cada servicio se entiende y explica por separado, y agregar un cuarto es copiar la estructura de uno existente.
+2. **JWT + refresh token opaco hasheado** (ADR 0002). Access token HS256 de 24h (`sub` = id del paciente) y refresh token aleatorio de 32 bytes guardado **solo como hash SHA-256** en BD, con rotación al refrescar y revocación en logout. Las contraseñas usan BCrypt de Spring Security (cero dependencias extra). Se descartó Argon2id y Supabase Auth para entender JWT y Spring Security a mano.
+3. **Ownership de tablas y referencias por UUID** (ADR 0003). Una base PostgreSQL con un esquema por servicio, sin foreign keys entre esquemas: `cita.paciente_id`, `carrito.paciente_id` y `orden.paciente_id` son columnas `uuid` planas. Las FKs dentro de un mismo esquema sí existen. Esto evita el acoplamiento entre servicios y permite que cada uno evolucione o migre sin romper a los demás; cuando importa, la existencia del paciente se valida por API.
+4. **Supabase Storage solo para fotos de perfil.** Los datos siguen en Postgres; el bucket `fotos-pacientes` guarda únicamente archivos. Si Supabase no está configurado, la API responde `503 SUPABASE_NO_CONFIGURADO` en lugar de fallar en silencio.
+
+## Qué aprendí / próximos pasos
+
+Aprendí a diseñar microservicios con ownership de datos (esquemas dedicados, referencias por UUID sin FKs cruzadas), a implementar autenticación completa a mano (BCrypt, JWT HS256, refresh token opaco con hash SHA-256, rotación y logout real), a versionar esquemas con Flyway por servicio y a documentar decisiones con ADRs. También a integrar un servicio externo (Supabase Storage) de forma acotada y con degradación controlada.
+
+Próximos pasos: detección de reuso de refresh tokens (familias de tokens), tests de integración con Testcontainers, migración a bases de datos por servicio si el proyecto crece, y CI con GitHub Actions.
+
 ## Estructura
 
 ```text
-common/           código compartido (JWT, RUT módulo 11, errores)
-auth-service/     autenticación, perfil de paciente, foto (Supabase Storage)
-clinica-service/  especialidades, especialistas, agenda y citas
-tienda-service/   productos, carrito de compras y órdenes
-docs/             arquitectura, API y ADRs
+common/             código compartido (JWT, RUT módulo 11, errores)
+auth-service/       autenticación, perfil de paciente, foto (Supabase Storage)
+clinica-service/    especialidades, especialistas, agenda y citas
+tienda-service/     productos, carrito de compras y órdenes
+docs/               arquitectura, API y ADRs
 docker-compose.yml  stack de desarrollo y demo
 ```
 
 ## API (resumen)
 
-Convenciones: `Authorization: Bearer <accessToken>` salvo auth público;
-errores `{ "error": { "code", "message", "details" } }`; fechas ISO-8601;
-precios en pesos chilenos enteros (el servidor siempre fija el monto).
+Convenciones: `Authorization: Bearer <accessToken>` salvo auth público; errores `{ "error": { "code", "message", "details" } }`; fechas ISO-8601; precios en pesos chilenos enteros (el servidor siempre fija el monto).
 
 | Servicio | Endpoints principales |
 |---|---|
@@ -115,8 +135,7 @@ Ver `.env.example`. Las más importantes:
 
 ## Fotos de perfil con Supabase
 
-**Supabase** es un servicio en la nube. En este proyecto se usa **solo su Storage**
-(almacén de archivos) para las fotos de perfil. Los datos siguen en Postgres.
+**Supabase** es un servicio en la nube. En este proyecto se usa **solo su Storage** (almacén de archivos) para las fotos de perfil. Los datos siguen en Postgres.
 
 ```
 app ──POST /pacientes/me/foto──▶ auth-service ──archivo──▶ Supabase Storage
@@ -136,45 +155,20 @@ app ──POST /pacientes/me/foto──▶ auth-service ──archivo──▶ S
    ```
 5. Reinicia `auth-service`.
 
-⚠️ La `service_role key` tiene poder total sobre tu proyecto Supabase.
-Nunca la subas a GitHub ni la compartas.
+⚠️ La `service_role key` tiene poder total sobre tu proyecto Supabase. Nunca la subas a GitHub ni la compartas.
 
 ### Flujo
 
-- `POST /pacientes/me/foto` (multipart `archivo`, jpg/png ≤ 5 MB) → sube el archivo
-  con nombre `{pacienteId}.{ext}` y devuelve `{ fotoUrl }`.
+- `POST /pacientes/me/foto` (multipart `archivo`, jpg/png ≤ 5 MB) → sube el archivo con nombre `{pacienteId}.{ext}` y devuelve `{ fotoUrl }`.
 - `DELETE /pacientes/me/foto` → borra el archivo del bucket y limpia `fotoUrl`.
 - Si Supabase no está configurado, la API responde `503 SUPABASE_NO_CONFIGURADO`.
 
-## Tests
-
-```bash
-export JAVA_HOME=/ruta/al/jdk-21
-mvn test
-```
-
-## Paciente de prueba
-
-| Campo | Valor |
-|---|---|
-| RUT | 20.781.681-7 |
-| Correo | exequiel.pulgar@gmail.com |
-| Contraseña | test1234 |
-
 ## Conexión desde la app Android
 
-En `local.properties` del proyecto Android se configuran las URLs de cada servicio
-(`AUTH_URL`, `CLINICA_URL`, `TIENDA_URL`) y se inyectan en `BuildConfig`:
+En `local.properties` del proyecto Android se configuran las URLs de cada servicio (`AUTH_URL`, `CLINICA_URL`, `TIENDA_URL`) y se inyectan en `BuildConfig`:
 
 | Destino | URL típica (demo) |
 |---|---|
 | Teléfono físico (misma red WiFi) | `http://<IP-LAN-de-la-PC>:8081/` |
 | Emulador Android | `http://10.0.2.2:8081/` |
 | PC / curl | `http://localhost:8081/` |
-
-Ver [`Sanaesencia/README.md`](../Sanaesencia/README.md) para el detalle del cliente.
-
-## Flujo git
-
-Igual que el repositorio Android: ramas `feature/*`, PR hacia `dev`, aprobación del
-Scrum Master y commits en español organizados por categoría.
